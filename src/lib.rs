@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! SigmaOS-linux-labs: linux labs component model.
 //!
 //! Real implementation: labss, events, validation, deterministic storage.
