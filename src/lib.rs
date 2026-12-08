@@ -1,241 +1,110 @@
-#![forbid(unsafe_code)]
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-linux-labs: linux labs component model.
+//! SigmaOS-linux-labs — kernel self-test & debugging tooling inventory.
 //!
-//! Real implementation: labss, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Inspired by kernel selftests (tools/testing/selftests) and
+//! linux-tools packages: reports available perf, bpftool, kselftest,
+//! and per-kernel-version tool dirs.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Labs {
-    pub id: String,
+#[derive(Debug, Clone)]
+pub struct Tool {
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub path: String,
+    pub kind: &'static str, // "perf" | "bpf" | "selftest" | "debug"
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
-}
-
-#[derive(Debug)]
-pub enum LinuxLabsError {
-    EmptyLabsName,
-    DuplicateLabs(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
-
-impl fmt::Display for LinuxLabsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyLabsName => write!(f, "labs name must not be empty"),
-            Self::DuplicateLabs(id) => write!(f, "duplicate labs {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+/// Scan a tools root (e.g. /usr/lib/linux-tools/<ver>) for binaries.
+pub fn scan_tools_dir(dir: &Path) -> Vec<Tool> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
         }
-    }
-}
-
-impl std::error::Error for LinuxLabsError {}
-
-pub struct LinuxLabs {
-    pub name: String,
-    labss: BTreeMap<String, Labs>,
-    events: BTreeMap<String, Event>,
-}
-
-impl LinuxLabs {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            labss: BTreeMap::new(),
-            events: BTreeMap::new(),
+        let name = e.file_name().to_string_lossy().to_string();
+        // skip libs/.so/debug files
+        if name.contains('.') || name.starts_with("lib") {
+            continue;
         }
-    }
-
-    pub fn add_labs(&mut self, item: Labs) -> Result<(), LinuxLabsError> {
-        if item.name.trim().is_empty() {
-            return Err(LinuxLabsError::EmptyLabsName);
-        }
-        let id = item.id.clone();
-        if self.labss.contains_key(&id) {
-            return Err(LinuxLabsError::DuplicateLabs(id.clone()));
-        }
-        self.labss.insert(id, item);
-        Ok(())
-    }
-
-    pub fn labs_count(&self) -> usize {
-        self.labss.len()
-    }
-
-    pub fn get_labs(&self, id: &str) -> Option<&Labs> {
-        self.labss.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), LinuxLabsError> {
-        if event.subject.trim().is_empty() {
-            return Err(LinuxLabsError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn labss(&self) -> impl Iterator<Item = &Labs> {
-        self.labss.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.labss.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, LinuxLabsError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(LinuxLabsError::Io(e)),
+        let kind = if name.starts_with("perf") {
+            "perf"
+        } else if name.contains("bpf") {
+            "bpf"
+        } else if name.contains("test") || name.contains("selftest") {
+            "selftest"
+        } else {
+            "debug"
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || LinuxLabsError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_labs(Labs {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
-                }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+        out.push(Tool {
+            name,
+            path: p.to_string_lossy().to_string(),
+            kind,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// List linux-tools version dirs.
+pub fn tools_versions(root: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(root) {
+        for e in rd.flatten() {
+            if e.path().is_dir() {
+                v.push(e.file_name().to_string_lossy().to_string());
             }
         }
-        Ok(store)
+    }
+    v.sort();
+    v
+}
+
+/// Check for kselftest presence for a kernel release.
+pub fn kselftest_path(root: &Path, kver: &str) -> Option<String> {
+    for base in ["/usr/lib/linux-kselftest-", "/usr/src/linux-headers-"] {
+        let d = format!("{base}{kver}");
+        if root.join(d.trim_start_matches('/')).is_dir() {
+            return Some(d);
+        }
+    }
+    // fallback: tools/testing/selftests under headers build dir
+    let h = format!("/lib/modules/{kver}/build/tools/testing/selftests");
+    if root.join(h.trim_start_matches('/')).is_dir() {
+        Some(h)
+    } else {
+        None
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn sample_labs(id: &str, name: &str) -> Labs {
-        Labs {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn scans_tools() {
+        let d = std::env::temp_dir().join("ll-tools");
+        fs::remove_dir_all(&d).ok();
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("perf"), "").unwrap();
+        fs::write(d.join("bpftool"), "").unwrap();
+        fs::write(d.join("libperf.so"), "").unwrap();
+        let t = scan_tools_dir(&d);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].kind, "bpf");
+        fs::remove_dir_all(&d).ok();
     }
 
     #[test]
-    fn test_create() {
-        let m = LinuxLabs::new("LinuxLabs");
-        assert_eq!(m.name, "LinuxLabs");
-        assert_eq!(m.labs_count(), 0);
-        assert_eq!(m.event_count(), 0);
-    }
-
-    #[test]
-    fn test_add_labs() {
-        let mut m = LinuxLabs::new("LinuxLabs");
-        m.add_labs(sample_labs("a1", "Alpha")).unwrap();
-        assert_eq!(m.labs_count(), 1);
-        assert!(m.get_labs("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = LinuxLabs::new("LinuxLabs");
-        assert!(m.add_labs(sample_labs("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = LinuxLabs::new("LinuxLabs");
-        m.add_labs(sample_labs("x", "One")).unwrap();
-        assert!(m.add_labs(sample_labs("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = LinuxLabs::new("LinuxLabs");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn versions_sorted() {
+        let d = std::env::temp_dir().join("ll-versions");
+        fs::remove_dir_all(&d).ok();
+        fs::create_dir_all(d.join("7.0.0-30")).unwrap();
+        fs::create_dir_all(d.join("7.0.0-28")).unwrap();
+        assert_eq!(tools_versions(&d), vec!["7.0.0-28", "7.0.0-30"]);
+        fs::remove_dir_all(&d).ok();
     }
 }

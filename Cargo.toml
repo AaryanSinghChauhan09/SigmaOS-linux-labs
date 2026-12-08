@@ -8,3 +8,7 @@ description = "SigmaOS linux-labs component"
 [lib]
 name = "linux_labs"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-linux-labs"
+path = "src/main.rs"
