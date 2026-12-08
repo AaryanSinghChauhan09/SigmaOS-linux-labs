@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-linux-labs — CLI over the persistent labs store.
 //!
 //! Commands:
