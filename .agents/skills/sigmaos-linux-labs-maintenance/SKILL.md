@@ -1,6 +1,6 @@
 ---
 name: sigmaos-linux-labs-maintenance
-description: Maintain SigmaOS-linux-labs (system): Linux labs integration component for SigmaOS
+description: "Maintain SigmaOS-linux-labs (system): Linux labs integration component for SigmaOS"
 ---
 
 # SigmaOS-linux-labs Maintenance & Parity Skill
