@@ -1,6 +1,6 @@
 # SigmaOS-linux-labs Component Wiki
 
-Linux labs integration component for SigmaOS
+kernel self-test & debugging tooling inventory
 
 ## Overview
 
