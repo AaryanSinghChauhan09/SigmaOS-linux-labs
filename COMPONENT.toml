@@ -7,7 +7,7 @@ description = "kernel self-test & debugging tooling inventory"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["SigmaOS-linux-labs", "sigmaos-linux-labs"]
 depends_on = ["SigmaOS-system"]
 
 [maturity]
