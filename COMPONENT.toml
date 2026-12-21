@@ -3,7 +3,7 @@ name = "SigmaOS-linux-labs"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Linux labs integration component for SigmaOS"
+description = "kernel self-test & debugging tooling inventory"
 upstream = []
 
 [contract]
