@@ -6,7 +6,7 @@ kernel self-test & debugging tooling inventory
 
 SigmaOS-linux-labs is a SigmaOS component. **Language:** rust · **Tier:** 2 · **Stability:** beta
 
-**Provides:** `component`
+**Provides:** `SigmaOS-linux-labs`, `sigmaos-linux-labs`
 
 **Depends on:** `SigmaOS-system`
 
