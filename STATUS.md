@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Linux labs integration component for SigmaOS
+- **Description:** kernel self-test & debugging tooling inventory
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-linux-labs` · Version `0.1.0` · Kind `kernel_modules` · Category `System Services`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

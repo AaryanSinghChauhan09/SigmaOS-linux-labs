@@ -1,6 +1,6 @@
 # SigmaOS-linux-labs
 
-- **Description:** Linux labs integration component for SigmaOS
+- **Description:** kernel self-test & debugging tooling inventory
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~144 non-empty LOC
 - **Tests:** `tests/` present
